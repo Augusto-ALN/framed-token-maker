@@ -1,6 +1,6 @@
 import {
   MODULE_ID, localize as t, toUrl, slug, extensionOf,
-  getFrame, drawToken, renderToken, uploadImage, fetchImage, applyToActor
+  getFrame, drawToken, renderToken, uploadTarget, uploadImage, fetchImage, applyToActor
 } from "./token.mjs";
 
 const IMAGE_URL = /^https?:\/\/\S+\.(png|jpe?g|webp|gif|avif|bmp)(\?\S*)?$/i;
@@ -34,7 +34,6 @@ export async function openTokenDialog(actor) {
   const content = `
     <div class="ftm-dialog">
       <div class="ftm-stage" tabindex="0" data-tooltip="${t("FTM.Dialog.PanHint")}">
-        <canvas class="ftm-preview" width="${frame.width}" height="${frame.height}"></canvas>
         <div class="ftm-hint">
           <i class="fa-solid fa-paste"></i>
           <strong>${t("FTM.Dialog.Paste")}</strong>
@@ -75,7 +74,12 @@ export async function openTokenDialog(actor) {
     render: (_event, dialog) => {
       const root = dialog.element;
       const stage = root.querySelector(".ftm-stage");
-      const canvas = root.querySelector(".ftm-preview");
+      // Foundry sanitizes dialog content and strips <canvas>, so the preview is created here.
+      const canvas = document.createElement("canvas");
+      canvas.className = "ftm-preview";
+      canvas.width = frame.width;
+      canvas.height = frame.height;
+      stage.prepend(canvas);
       const ctx = canvas.getContext("2d");
       const hint = root.querySelector(".ftm-hint");
       const range = root.querySelector(".ftm-zoom-range");
@@ -200,14 +204,15 @@ export async function openTokenDialog(actor) {
   try {
     const stamp = Date.now();
     const base = slug(actor.name);
+    const target = await uploadTarget();
     let portraitPath = null;
     let tokenPath = null;
     if (result.setPortrait) {
-      portraitPath = state.sourcePath ?? await uploadImage(state.blob, `${base}_portrait_${stamp}.${extensionOf(state.blob)}`);
+      portraitPath = state.sourcePath ?? await uploadImage(state.blob, `${base}_portrait_${stamp}.${extensionOf(state.blob)}`, target);
     }
     if (result.setToken) {
       const token = await renderToken(state.bitmap, frame, state.view);
-      tokenPath = await uploadImage(token, `${base}_token_${stamp}.${token.type === "image/webp" ? "webp" : "png"}`);
+      tokenPath = await uploadImage(token, `${base}_token_${stamp}.${token.type === "image/webp" ? "webp" : "png"}`, target);
     }
     await applyToActor(actor, { portraitPath, tokenPath });
     ui.notifications.info(t("FTM.Success", { name: actor.name }));

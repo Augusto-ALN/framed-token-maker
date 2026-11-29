@@ -25,6 +25,8 @@ Shift+click on the portrait opens the system's default file picker.
 
 Users need the **Upload New Files** permission (Trusted Players and above by default).
 
+Foundry only lets Gamemasters create folders. The upload folder is created automatically when a Gamemaster loads the world, or on request when a player needs it and a Gamemaster is connected. If neither is possible, files are saved directly in the world folder.
+
 ## Settings
 
 | Setting | Default | Description |

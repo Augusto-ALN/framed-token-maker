@@ -1,4 +1,4 @@
-import { MODULE_ID, DEFAULT_FRAME, localize as t, clearFrameCache, getFrame, renderToken } from "./token.mjs";
+import { MODULE_ID, DEFAULT_FRAME, localize as t, clearFrameCache, getFrame, renderToken, setupFolderSocket } from "./token.mjs";
 import { openTokenDialog } from "./dialog.mjs";
 
 const ICON = "fa-solid fa-circle-user";
@@ -72,6 +72,8 @@ Hooks.once("init", () => {
     }
   };
 });
+
+Hooks.once("ready", setupFolderSocket);
 
 /* -------------------------------------------- */
 /*  Portrait click on actor sheets              */

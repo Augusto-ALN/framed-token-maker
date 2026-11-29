@@ -151,28 +151,89 @@ function storage() {
   return { source, folder };
 }
 
-const ensuredFolders = new Set();
+const SOCKET = `module.${MODULE_ID}`;
+const readyFolders = new Set();
 
-/** Create the folder (and its parents) if it does not exist yet. */
-async function ensureFolder(source, folder) {
-  const key = `${source}:${folder}`;
-  if (ensuredFolders.has(key)) return;
+async function folderExists(source, folder) {
+  try {
+    await FilePicker().browse(source, folder);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Create the folder and its parents. Foundry only lets Gamemasters create folders. */
+async function createFolder(source, folder) {
   let current = "";
   for (const part of folder.split("/")) {
     current = current ? `${current}/${part}` : part;
+    if (await folderExists(source, current)) continue;
     try {
-      await FilePicker().browse(source, current);
-    } catch {
-      try { await FilePicker().createDirectory(source, current); } catch { /* created meanwhile */ }
+      await FilePicker().createDirectory(source, current);
+    } catch (err) {
+      if (!(await folderExists(source, current))) throw err;
     }
   }
-  ensuredFolders.add(key);
+}
+
+/** Ask a connected Gamemaster to create the upload folder. Resolves true when it exists. */
+function askGamemaster() {
+  if (!game.users.activeGM) return Promise.resolve(false);
+  const id = foundry.utils.randomID();
+  return new Promise((resolve) => {
+    const finish = (ok) => {
+      game.socket.off(SOCKET, listener);
+      clearTimeout(timer);
+      resolve(ok);
+    };
+    const listener = (msg) => { if (msg?.type === "folderReady" && msg.id === id) finish(!!msg.ok); };
+    const timer = setTimeout(() => finish(false), 5000);
+    game.socket.on(SOCKET, listener);
+    game.socket.emit(SOCKET, { type: "createFolder", id });
+  });
+}
+
+/**
+ * Gamemaster side: create the configured upload folder when the world loads,
+ * and on request of players (who are not allowed to create folders themselves).
+ */
+export function setupFolderSocket() {
+  game.socket.on(SOCKET, async (msg) => {
+    if (msg?.type !== "createFolder" || game.user !== game.users.activeGM) return;
+    const { source, folder } = storage(); // never a folder chosen by the requester
+    let ok = true;
+    try { await createFolder(source, folder); } catch { ok = false; }
+    game.socket.emit(SOCKET, { type: "folderReady", id: msg.id, ok });
+  });
+  if (game.user.isGM) {
+    const { source, folder } = storage();
+    createFolder(source, folder).catch((err) => console.warn(`${MODULE_ID} | could not create ${folder}`, err));
+  }
+}
+
+/** Folder to upload into: the configured one, or the world folder when it cannot be created. */
+export async function uploadTarget() {
+  const { source, folder } = storage();
+  const key = `${source}:${folder}`;
+  if (readyFolders.has(key) || (await folderExists(source, folder))) {
+    readyFolders.add(key);
+    return { source, folder };
+  }
+  let ok = false;
+  if (game.user.isGM) ok = await createFolder(source, folder).then(() => true, () => false);
+  else ok = await askGamemaster();
+  if (ok) {
+    readyFolders.add(key);
+    return { source, folder };
+  }
+  console.warn(`${MODULE_ID} | folder ${folder} does not exist and no Gamemaster could create it; using the world folder`);
+  return { source, folder: `worlds/${game.world.id}` };
 }
 
 /** Upload a blob and return its stored path. */
-export async function uploadImage(blob, fileName) {
-  const { source, folder } = storage();
-  await ensureFolder(source, folder);
+export async function uploadImage(blob, fileName, target) {
+  const { source, folder } = target ?? await uploadTarget();
   const file = new File([blob], fileName, { type: blob.type || "image/png" });
   const response = await FilePicker().upload(source, folder, file, {}, { notify: false });
   if (!response?.path) throw new Error(response?.message || `Upload of ${fileName} failed`);
